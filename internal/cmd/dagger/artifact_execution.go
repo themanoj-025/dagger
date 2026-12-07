@@ -69,7 +69,7 @@ func evaluateArtifacts(ctx context.Context, dag *dagger.Client, artifacts *core.
 		Selection struct{ Items []artifactExecutionItem }
 	}
 	query := `query($id: ID!) { selection: node(id: $id) { ... on Artifacts {
-		 items: __evaluationItems { id uri(dimensionKeys: true) typeURI: uri(dimensionKeys: false, typeAssertion: true) path directives loadError checkGroup: __checkGroup workspace { id } }
+		 items { id uri(dimensionKeys: true) typeURI: uri(dimensionKeys: false, typeAssertion: true) path directives loadError checkGroup: __checkGroup workspace { id } }
 		} } }`
 	err = dag.Do(preparationCtx, &dagger.Request{Query: query, Variables: map[string]any{"id": id}}, &dagger.Response{Data: &response})
 	if isMissingCheckGroupField(err) {
