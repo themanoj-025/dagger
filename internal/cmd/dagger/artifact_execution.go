@@ -44,10 +44,9 @@ type artifactExecutionItem struct {
 	Path       []string
 	Directives []string
 	LoadError  string
-	CheckGroup string
 	Workspace  *struct{ ID core.ID }
-	TypeURI    string
-	matrix     *dagaddress.Address
+	TypeName   string
+	matrix     string
 }
 
 type artifactExecutionError struct {
@@ -65,40 +64,29 @@ func evaluateArtifacts(ctx context.Context, dag *dagger.Client, artifacts *core.
 		finishArtifactPreparation(ctx, err)
 		return nil, err
 	}
-	var response struct {
-		Selection struct{ Items []artifactExecutionItem }
-	}
-	query := `query($id: ID!) { selection: node(id: $id) { ... on Artifacts {
-		 items { id uri(dimensionKeys: true) typeURI: uri(dimensionKeys: false, typeAssertion: true) path directives loadError checkGroup: __checkGroup workspace { id } }
-		} } }`
-	err = dag.Do(preparationCtx, &dagger.Request{Query: query, Variables: map[string]any{"id": id}}, &dagger.Response{Data: &response})
-	if isMissingCheckGroupField(err) {
-		// Older engines keep their existing reporting behavior.
-		query = strings.Replace(query, "checkGroup: __checkGroup ", "", 1)
-		err = dag.Do(preparationCtx, &dagger.Request{Query: query, Variables: map[string]any{"id": id}}, &dagger.Response{Data: &response})
-	}
+	items, err := artifactExecutionItems(preparationCtx, dag, id)
 	if err != nil {
 		finishArtifactPreparation(ctx, err)
 		return nil, err
 	}
 	finishArtifactPreparation(ctx, nil)
-	groups := newCheckGroups(ctx, response.Selection.Items)
+	groups := newCheckGroups(ctx, items)
 	defer groups.close()
-	results := make([]artifactValueResult, len(response.Selection.Items))
+	results := make([]artifactValueResult, len(items))
 	// Each With method copies the job list. Configure each job from empty
 	// defaults and collect it once, so building the list stays linear.
 	defaults := parallel.New().WithRollupSpans(true)
 	jobs := parallel.New().WithFailFast(failFast)
-	jobs.Jobs = make([]parallel.Job, 0, len(response.Selection.Items))
+	jobs.Jobs = make([]parallel.Job, 0, len(items))
 	var limit *semaphore.Weighted
 	if maxConcurrency > 0 {
 		limit = semaphore.NewWeighted(int64(maxConcurrency))
 	}
 	var syncFields sync.Map
-	for i, item := range response.Selection.Items {
+	for i, item := range items {
 		results[i].Artifact.URI, results[i].Artifact.Path = item.URI, item.Path
-		isCheck := strings.HasPrefix(item.TypeURI, "dag+check://")
-		remote := isCheck && checksScaleOut && item.LoadError == "" && item.Workspace != nil
+		isCheck := item.TypeName == "Check"
+		remote := checksScaleOut && (isCheck || item.TypeName == "") && item.LoadError == "" && item.Workspace != nil
 		var attrs []attribute.KeyValue
 		isGenerator := slices.Contains(item.Directives, "generate")
 		if isGenerator {
@@ -158,6 +146,23 @@ func evaluateArtifacts(ctx context.Context, dag *dagger.Client, artifacts *core.
 		}
 	}
 	return results, nil
+}
+
+func artifactExecutionItems(ctx context.Context, dag *dagger.Client, id core.ID) ([]artifactExecutionItem, error) {
+	var response struct {
+		Node struct{ Items []artifactExecutionItem }
+	}
+	read := func(typeField string) error {
+		query := `query($id: ID!) { node(id: $id) { ... on Artifacts { items {
+			id uri path directives loadError workspace { id } ` + typeField + `
+		} } } }`
+		return dag.Do(ctx, &dagger.Request{Query: query, Variables: map[string]any{"id": id}}, &dagger.Response{Data: &response})
+	}
+	err := read("typeName")
+	if artifactSchemaError(err, `Cannot query field "typeName" on type "Artifact".`) {
+		err = read("")
+	}
+	return response.Node.Items, err
 }
 
 func evaluateArtifactItem(ctx context.Context, dag *dagger.Client, id core.ID, result *artifactValueResult, syncFields *sync.Map) error {

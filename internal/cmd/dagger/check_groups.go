@@ -3,7 +3,6 @@ package daggercmd
 import (
 	"context"
 	"slices"
-	"strings"
 	"sync"
 
 	"dagger.io/dagger/core"
@@ -25,21 +24,17 @@ type checkGroup struct {
 
 type checkGroupKey struct {
 	workspace core.ID
-	path      string
+	matrix    string
 }
 
 type checkGroups map[checkGroupKey]*checkGroup
 
 func (item artifactExecutionItem) checkGroupKey() checkGroupKey {
-	key := checkGroupKey{path: item.CheckGroup}
+	key := checkGroupKey{matrix: item.matrix}
 	if item.Workspace != nil {
 		key.workspace = item.Workspace.ID
 	}
 	return key
-}
-
-func isMissingCheckGroupField(err error) bool {
-	return artifactSchemaError(err, `Cannot query field "__checkGroup" on type "Artifact".`)
 }
 
 func newCheckGroups(ctx context.Context, items []artifactExecutionItem) checkGroups {
@@ -51,38 +46,31 @@ func newCheckGroups(ctx context.Context, items []artifactExecutionItem) checkGro
 			continue
 		}
 		names = append(names, addr.Matrix)
-		item.matrix = addr
-		item.CheckGroup = ""
 		if len(addr.Query) > 0 {
-			item.CheckGroup = addr.Matrix
+			item.matrix = addr.Matrix
 		}
 	}
 	labels := flattening.ShortenMatrixNames(names)
 	groups := checkGroups{}
 	for _, item := range items {
-		if item.CheckGroup == "" {
+		if item.matrix == "" {
 			continue
 		}
 		key := item.checkGroupKey()
 		group := groups[key]
 		if group == nil {
-			groupLabel := item.CheckGroup
-			isCheck := item.matrix == nil || strings.HasPrefix(item.TypeURI, "dag+check://")
+			isCheck := item.TypeName == "Check"
 			attrs := []attribute.KeyValue{
 				attribute.Bool(telemetry.UIRollUpLogsAttr, true),
 				attribute.Bool(telemetry.UIRollUpSpansAttr, true),
 			}
-			identity := item.CheckGroup
-			if item.matrix != nil {
-				groupLabel = labels[item.matrix.Matrix]
-				identity = "dag://#" + item.matrix.Matrix
-			}
+			identity := "dag://#" + item.matrix
 			if isCheck {
 				attrs = append(attrs, attribute.String(telemetry.CheckNameAttr, identity), attribute.Bool(telemetryattrs.CheckCollectionGroupAttr, true))
 			} else if slices.Contains(item.Directives, "generate") {
 				attrs = append(attrs, attribute.String(telemetry.GeneratorNameAttr, identity))
 			}
-			_, span := Tracer().Start(ctx, groupLabel, trace.WithAttributes(attrs...))
+			_, span := Tracer().Start(ctx, labels[item.matrix], trace.WithAttributes(attrs...))
 			group = &checkGroup{span: span, check: isCheck}
 			groups[key] = group
 		}
