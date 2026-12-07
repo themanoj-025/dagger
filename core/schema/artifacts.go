@@ -1288,7 +1288,7 @@ func (*artifactsSchema) asExpertise(ctx context.Context, parent dagql.ObjectResu
 		return nil, err
 	}
 	var items dagql.ObjectResultArray[*core.Artifact]
-	if err := srv.Select(ctx, parent, &items, dagql.Selector{Field: "items", View: srv.View}); err != nil {
+	if err := srv.Select(ctx, parent, &items, dagql.Selector{Field: "items", View: currentCallView(ctx)}); err != nil {
 		return nil, err
 	}
 	// Validate every signature before creating any entry. Artifact types still
@@ -1338,8 +1338,9 @@ func artifactValuesAs[T dagql.Typed](ctx context.Context, parent dagql.ObjectRes
 	}
 	var value T
 	typeName := value.Type().NamedType
+	view := currentCallView(ctx)
 	var items dagql.ObjectResultArray[*core.Artifact]
-	if err := srv.Select(ctx, parent, &items, dagql.Selector{Field: "items", View: srv.View}); err != nil {
+	if err := srv.Select(ctx, parent, &items, dagql.Selector{Field: "items", View: view}); err != nil {
 		return nil, err
 	}
 	if skipsLoadFailures(typeName) {
@@ -1355,7 +1356,7 @@ func artifactValuesAs[T dagql.Typed](ctx context.Context, parent dagql.ObjectRes
 	}
 	values := make(dagql.ObjectResultArray[T], len(items))
 	for i, item := range items {
-		if err := srv.Select(ctx, item, &values[i], dagql.Selector{Field: "value", View: srv.View}); err != nil {
+		if err := srv.Select(ctx, item, &values[i], dagql.Selector{Field: "value", View: view}); err != nil {
 			return nil, err
 		}
 	}
