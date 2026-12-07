@@ -2,14 +2,13 @@ package daggercmd
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strings"
 	"sync"
 
 	"dagger.io/dagger/core"
-	"github.com/Khan/genqlient/graphql"
 	"github.com/dagger/dagger/core/artifact/flattening"
+	"github.com/dagger/dagger/core/dagaddress"
 	"github.com/dagger/dagger/engine/telemetryattrs"
 	telemetry "github.com/dagger/otel-go"
 	"go.opentelemetry.io/otel/attribute"
@@ -40,21 +39,22 @@ func (item artifactExecutionItem) checkGroupKey() checkGroupKey {
 }
 
 func isMissingCheckGroupField(err error) bool {
-	var httpErr *graphql.HTTPError
-	if !errors.As(err, &httpErr) || len(httpErr.Response.Errors) != 1 {
-		return false
-	}
-	gqlErr := httpErr.Response.Errors[0]
-	return gqlErr != nil && len(gqlErr.Path) == 0 &&
-		gqlErr.Extensions["code"] == "GRAPHQL_VALIDATION_FAILED" &&
-		strings.HasPrefix(gqlErr.Message, `Cannot query field "__checkGroup" on type "Artifact".`)
+	return artifactSchemaError(err, `Cannot query field "__checkGroup" on type "Artifact".`)
 }
 
 func newCheckGroups(ctx context.Context, items []artifactExecutionItem) checkGroups {
 	var names []string
-	for _, item := range items {
-		if item.matrix != nil {
-			names = append(names, item.matrix.Matrix)
+	for i := range items {
+		item := &items[i]
+		addr, err := dagaddress.Parse(item.URI)
+		if err != nil || addr.Matrix == "" {
+			continue
+		}
+		names = append(names, addr.Matrix)
+		item.matrix = addr
+		item.CheckGroup = ""
+		if len(addr.Query) > 0 {
+			item.CheckGroup = addr.Matrix
 		}
 	}
 	labels := flattening.ShortenMatrixNames(names)

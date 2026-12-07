@@ -81,17 +81,6 @@ func evaluateArtifacts(ctx context.Context, dag *dagger.Client, artifacts *core.
 		return nil, err
 	}
 	finishArtifactPreparation(ctx, nil)
-	for i := range response.Selection.Items {
-		item := &response.Selection.Items[i]
-		addr, err := dagaddress.Parse(item.URI)
-		if err == nil && addr.Matrix != "" {
-			item.matrix = addr
-			item.CheckGroup = ""
-			if len(addr.Query) > 0 {
-				item.CheckGroup = addr.Matrix
-			}
-		}
-	}
 	groups := newCheckGroups(ctx, response.Selection.Items)
 	defer groups.close()
 	results := make([]artifactValueResult, len(response.Selection.Items))
