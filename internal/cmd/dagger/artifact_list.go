@@ -78,9 +78,13 @@ func listArtifactSelection(ctx context.Context, dag *dagger.Client, selection *c
 		return reportArtifactMatrices(ctx, cmd, groups)
 	}
 	output := groupListedArtifacts(items)
-	names, err := prepareArtifactOutput(ctx, dag, cmd, output)
-	if err != nil {
-		return err
+	var names map[string]string
+	if format == "table" {
+		names = artifactTableNames(cmd, definitions)
+	} else if format == "cli" {
+		for i := range output {
+			output[i].CLIPath = output[i].URI
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return err
