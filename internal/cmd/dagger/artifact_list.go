@@ -79,9 +79,10 @@ func listArtifactSelection(ctx context.Context, dag *dagger.Client, selection *c
 	}
 	output := groupListedArtifacts(items)
 	var names map[string]string
-	if format == "table" {
+	switch format {
+	case "table":
 		names = artifactTableNames(cmd, definitions)
-	} else if format == "cli" {
+	case "cli":
 		for i := range output {
 			output[i].CLIPath = output[i].URI
 		}
