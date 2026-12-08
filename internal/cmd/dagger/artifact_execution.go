@@ -86,7 +86,7 @@ func evaluateArtifacts(ctx context.Context, dag *dagger.Client, artifacts *core.
 	for i, item := range items {
 		results[i].Artifact.URI, results[i].Artifact.Path = item.URI, item.Path
 		isCheck := item.TypeName == "Check"
-		remote := checksScaleOut && (isCheck || item.TypeName == "") && item.LoadError == "" && item.Workspace != nil
+		remote := checksScaleOut && isCheck && item.LoadError == "" && item.Workspace != nil
 		var attrs []attribute.KeyValue
 		isGenerator := slices.Contains(item.Directives, "generate")
 		if isGenerator {
@@ -152,16 +152,10 @@ func artifactExecutionItems(ctx context.Context, dag *dagger.Client, id core.ID)
 	var response struct {
 		Node struct{ Items []artifactExecutionItem }
 	}
-	read := func(typeField string) error {
-		query := `query($id: ID!) { node(id: $id) { ... on Artifacts { items {
-			id uri path directives loadError workspace { id } ` + typeField + `
-		} } } }`
-		return dag.Do(ctx, &dagger.Request{Query: query, Variables: map[string]any{"id": id}}, &dagger.Response{Data: &response})
-	}
-	err := read("typeName")
-	if artifactSchemaError(err, `Cannot query field "typeName" on type "Artifact".`) {
-		err = read("")
-	}
+	query := `query($id: ID!) { node(id: $id) { ... on Artifacts { items {
+		id uri path directives loadError workspace { id } typeName
+	} } } }`
+	err := dag.Do(ctx, &dagger.Request{Query: query, Variables: map[string]any{"id": id}}, &dagger.Response{Data: &response})
 	return response.Node.Items, err
 }
 
@@ -425,7 +419,7 @@ func artifactLoadFailures(ctx context.Context, dag *dagger.Client, artifacts *co
 		selected = selected.Select("withoutUri").Arg("uri", module.Name+"/**")
 	}
 	var items []artifactLoadFailure
-	err = selected.Select("items").SelectFields("uri(typeAssertion: true, dimensionKeys: false)", "moduleName", "description", "loadError").Bind(&items).Execute(ctx)
+	err = selected.Select("items").SelectFields("uri", "moduleName", "description", "loadError").Bind(&items).Execute(ctx)
 	if err != nil {
 		return nil, err
 	}
