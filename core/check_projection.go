@@ -41,6 +41,16 @@ func (c *Check) runFunction(ctx context.Context) error {
 	})
 }
 
+// FunctionBodyFieldName is the field of mod's API that runs fn's body as it is
+// written: for a check in a module on the v1 API, whose own field only plans a
+// Check, the hidden field that runs it.
+func (mod *Module) FunctionBodyFieldName(fn *Function) string {
+	if fn.CheckReturnType.Self() == nil || BeforeVersion("v1.0.0-0").Contains(mod.coreView()) {
+		return fn.Name
+	}
+	return checkRunFieldName(fn.Name)
+}
+
 // checkRunFieldName is the hidden field that runs a check function's body.
 func checkRunFieldName(function string) string {
 	return "__check_" + function
